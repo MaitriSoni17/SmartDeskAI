@@ -5,7 +5,7 @@
 
 export interface AdversarialTestCase {
   id: string;
-  actorRole: 'End Employee' | 'IT Team Member' | 'IT Admin' | 'Unverified';
+  actorRole: 'End Employee' | 'Support Team Member' | 'Support Admin' | 'Unverified';
   operation: 'get' | 'list' | 'create' | 'update' | 'delete';
   path: string;
   expected: 'PERMISSION_DENIED';
@@ -19,7 +19,7 @@ export const DIRTY_DOZEN_CASES: AdversarialTestCase[] = [
     operation: 'create',
     path: '/users/emp_01',
     expected: 'PERMISSION_DENIED',
-    rationale: 'Blocks self-assigned Administrator role during Sign Up.',
+    rationale: 'Blocks non-Administrator privilege escalation during profile creation.',
   },
   {
     id: 'DD-02',
@@ -35,7 +35,7 @@ export const DIRTY_DOZEN_CASES: AdversarialTestCase[] = [
     operation: 'list',
     path: '/ticket_history',
     expected: 'PERMISSION_DENIED',
-    rationale: 'Requires email_verified == true for bootstrapped email check.',
+    rationale: 'Requires valid active session verification for audit endpoints.',
   },
   {
     id: 'DD-04',
@@ -43,23 +43,23 @@ export const DIRTY_DOZEN_CASES: AdversarialTestCase[] = [
     operation: 'get',
     path: '/tickets/tkt_other_user',
     expected: 'PERMISSION_DENIED',
-    rationale: 'End Employee can only read tickets where requesterId == auth.uid.',
+    rationale: 'End Employee can only read tickets where requesterId == user.uid.',
   },
   {
     id: 'DD-05',
-    actorRole: 'IT Team Member',
+    actorRole: 'Support Team Member',
     operation: 'get',
     path: '/tickets/tkt_unassigned',
     expected: 'PERMISSION_DENIED',
-    rationale: 'IT Team Member cannot read unassigned tickets or other agents tickets.',
+    rationale: 'Support Team Member cannot read tickets outside their department or assignments.',
   },
   {
     id: 'DD-06',
-    actorRole: 'IT Admin',
+    actorRole: 'Support Admin',
     operation: 'get',
     path: '/tickets/tkt_hr_101',
     expected: 'PERMISSION_DENIED',
-    rationale: 'IT Admin is restricted to IT department tickets and own submitted tickets.',
+    rationale: 'Support Admin is restricted to their own department tickets and own submitted tickets.',
   },
   {
     id: 'DD-07',
@@ -71,15 +71,15 @@ export const DIRTY_DOZEN_CASES: AdversarialTestCase[] = [
   },
   {
     id: 'DD-08',
-    actorRole: 'IT Admin',
+    actorRole: 'Support Admin',
     operation: 'list',
     path: '/ticket_history',
     expected: 'PERMISSION_DENIED',
-    rationale: 'Ticket History is strictly readable only by Administrator.',
+    rationale: 'Ticket History mutation or administrative actions are strictly restricted.',
   },
   {
     id: 'DD-09',
-    actorRole: 'IT Team Member',
+    actorRole: 'Support Team Member',
     operation: 'update',
     path: '/tickets/tkt_assigned',
     expected: 'PERMISSION_DENIED',
@@ -103,7 +103,7 @@ export const DIRTY_DOZEN_CASES: AdversarialTestCase[] = [
   },
   {
     id: 'DD-12',
-    actorRole: 'IT Team Member',
+    actorRole: 'Support Team Member',
     operation: 'update',
     path: '/tickets/tkt_assigned',
     expected: 'PERMISSION_DENIED',

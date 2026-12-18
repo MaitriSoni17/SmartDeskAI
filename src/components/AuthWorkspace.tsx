@@ -1,16 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck, UserPlus } from 'lucide-react';
-import {
-  DEMO_PERSONAS,
-  type DemoPersona,
-  type UserDepartment,
-  type UserProfile,
-} from '../models/types';
-import {
-  enterDemoPersona,
-  signInWithEmail,
-  signUpAdministrator,
-} from '../services/authService';
+import { KeyRound, ShieldCheck, UserPlus } from 'lucide-react';
+import type { UserDepartment, UserProfile } from '../models/types';
+import { signInWithEmail, signUpAdministrator } from '../services/authService';
 
 interface AuthWorkspaceProps {
   onAuthenticated: (user: UserProfile) => void;
@@ -26,7 +17,6 @@ export const AuthWorkspace: React.FC<AuthWorkspaceProps> = ({ onAuthenticated })
   const [department, setDepartment] = useState<UserDepartment>('Administration');
   const [jobTitle, setJobTitle] = useState('');
   const [loading, setLoading] = useState(false);
-  const [personaLoading, setPersonaLoading] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleAuthError = (err: unknown) => {
@@ -57,26 +47,6 @@ export const AuthWorkspace: React.FC<AuthWorkspaceProps> = ({ onAuthenticated })
     }
   };
 
-  const handleDemoQuickEnter = async (persona: DemoPersona) => {
-    setErrorMsg(null);
-    setPersonaLoading(persona.key);
-    try {
-      const profile = await enterDemoPersona(persona);
-      onAuthenticated(profile);
-    } catch (err) {
-      handleAuthError(err);
-    } finally {
-      setPersonaLoading(null);
-    }
-  };
-
-  const handleFillCredentials = (persona: DemoPersona) => {
-    setMode('signin');
-    setEmail(persona.email);
-    setPassword(persona.password);
-    setErrorMsg(null);
-  };
-
   return (
     <div className="smartdesk-webpart min-h-screen bg-slate-50 flex flex-col">
       {/* Top Tenant Header */}
@@ -103,11 +73,10 @@ export const AuthWorkspace: React.FC<AuthWorkspaceProps> = ({ onAuthenticated })
         </div>
       </header>
 
-      {/* Split-Screen Workspace */}
+      {/* Auth Card */}
       <main className="flex-1 flex items-center justify-center px-6 py-10">
-        <div className="max-w-6xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-          {/* Left Card: Sign In & Sign Up */}
-          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 sm:p-8 flex flex-col justify-between">
+        <div className="max-w-md w-full">
+          <section className="bg-white border border-slate-200 rounded-lg p-6 sm:p-8 flex flex-col justify-between shadow-sm">
             <div>
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg mb-6">
                 <button
