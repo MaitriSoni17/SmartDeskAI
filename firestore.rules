@@ -1,0 +1,441 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRole(role) {
+      return role in ['End Employee', 'Support Team Member', 'Support Admin', 'Administrator', 'IT Team Member', 'IT Admin'];
+    }
+
+    function isValidDepartment(dept) {
+      return dept in ['IT', 'HR', 'Administration'];
+    }
+
+    function isValidUserDepartment(dept) {
+      return dept in ['IT', 'HR', 'Administration', 'Engineering', 'Finance', 'Operations'];
+    }
+
+    function isValidPriority(priority) {
+      return priority in ['Critical', 'High', 'Medium', 'Low'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['New', 'In Progress', 'Waiting on Employee', 'Resolved', 'Closed'];
+    }
+
+    function isValidPubStatus(status) {
+      return status in ['Published', 'Draft', 'Archived'];
+    }
+
+    function isValidAttachmentArray(arr) {
+      return arr is list
+        && arr.size() <= 10
+        && (arr.size() == 0 || (
+          arr[0] is map
+          && arr[0].keys().hasAll(['id', 'fileName', 'mimeType', 'sizeBytes'])
+          && arr[0].keys().hasOnly(['id', 'fileName', 'mimeType', 'sizeBytes', 'uploadedBy', 'uploadedAt'])
+          && arr[0].id is string && arr[0].id.size() <= 128
+          && arr[0].fileName is string && arr[0].fileName.size() <= 240
+          && arr[0].mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
+          && arr[0].sizeBytes is int && arr[0].sizeBytes >= 0 && arr[0].sizeBytes <= 750000
+        ));
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 500));
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidAuthCredential(data) {
+      return data.keys().hasAll(['id', 'uid', 'email', 'passwordHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'email', 'passwordHash', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.passwordHash is string && data.passwordHash.size() >= 32 && data.passwordHash.size() <= 256
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'department', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'department', 'jobTitle', 'location', 'avatarUrl', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && isValidUserDepartment(data.department)
+        && (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 120))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 120))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentDirectory(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'department', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'department', 'jobTitle', 'avatarUrl', 'isActive', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && isValidUserDepartment(data.department)
+        && (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 120))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'department', 'description', 'defaultAgentId', 'defaultAgentName', 'targetResponseHours', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'department', 'description', 'defaultAgentId', 'defaultAgentName', 'targetResponseHours', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidDepartment(data.department)
+        && data.description is string && data.description.size() <= 500
+        && data.defaultAgentId is string && data.defaultAgentId.size() <= 128
+        && data.defaultAgentName is string && data.defaultAgentName.size() <= 120
+        && data.targetResponseHours is number && data.targetResponseHours >= 1 && data.targetResponseHours <= 720
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKBArticle(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'department', 'content', 'keywords', 'procedureSteps', 'publicationStatus', 'ownerId', 'ownerName', 'lastReviewed', 'helpfulCount', 'viewCount', 'attachments', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'department', 'content', 'linkUrl', 'keywords', 'procedureSteps', 'publicationStatus', 'ownerId', 'ownerName', 'lastReviewed', 'helpfulCount', 'viewCount', 'attachments', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 100
+        && isValidDepartment(data.department)
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && (!('linkUrl' in data) || (data.linkUrl is string && data.linkUrl.size() <= 500))
+        && isValidStringArray(data.keywords, 15)
+        && isValidStringArray(data.procedureSteps, 20)
+        && isValidPubStatus(data.publicationStatus)
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.lastReviewed is string && data.lastReviewed.size() <= 40
+        && data.helpfulCount is int && data.helpfulCount >= 0
+        && data.viewCount is int && data.viewCount >= 0
+        && isValidAttachmentArray(data.attachments)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll(['id', 'ticketNumber', 'title', 'description', 'category', 'department', 'priority', 'status', 'requesterId', 'requesterName', 'requesterEmail', 'assignedToId', 'assignedToName', 'created', 'updatedAt', 'resolution', 'workflowLog', 'attachments'])
+        && data.keys().hasOnly(['id', 'ticketNumber', 'title', 'description', 'category', 'department', 'priority', 'status', 'requesterId', 'requesterName', 'requesterEmail', 'assignedToId', 'assignedToName', 'created', 'updatedAt', 'closedOn', 'displayDate', 'resolvedDate', 'resolution', 'aiSummary', 'workflowLog', 'attachments'])
+        && isValidId(data.id)
+        && data.ticketNumber is string && data.ticketNumber.size() >= 3 && data.ticketNumber.size() <= 32 && data.ticketNumber.matches('^SD-[0-9]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 10000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 100
+        && isValidDepartment(data.department)
+        && isValidPriority(data.priority)
+        && isValidStatus(data.status)
+        && isValidId(data.requesterId)
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 120
+        && data.requesterEmail is string && data.requesterEmail.size() <= 200
+        && data.assignedToId is string && data.assignedToId.size() <= 128
+        && data.assignedToName is string && data.assignedToName.size() <= 120
+        && data.created is timestamp
+        && data.updatedAt is timestamp
+        && (!('closedOn' in data) || data.closedOn == null || data.closedOn is timestamp)
+        && (!('displayDate' in data) || (data.displayDate is string && data.displayDate.size() <= 32))
+        && (!('resolvedDate' in data) || data.resolvedDate == null || (data.resolvedDate is string && data.resolvedDate.size() <= 32))
+        && data.resolution is string && data.resolution.size() <= 5000
+        && (!('aiSummary' in data) || data.aiSummary == null || (
+          data.aiSummary is map
+          && data.aiSummary.keys().hasAll(['summary', 'keyIssue', 'actionsTaken', 'nextStep', 'generatedAt'])
+          && data.aiSummary.keys().hasOnly(['summary', 'keyIssue', 'actionsTaken', 'nextStep', 'generatedAt'])
+          && data.aiSummary.summary is string && data.aiSummary.summary.size() <= 2000
+          && data.aiSummary.keyIssue is string && data.aiSummary.keyIssue.size() <= 1000
+          && data.aiSummary.actionsTaken is string && data.aiSummary.actionsTaken.size() <= 1000
+          && data.aiSummary.nextStep is string && data.aiSummary.nextStep.size() <= 1000
+          && data.aiSummary.generatedAt is string && data.aiSummary.generatedAt.size() <= 60
+        ))
+        && isValidStringArray(data.workflowLog, 30)
+        && isValidAttachmentArray(data.attachments);
+    }
+
+    function isValidTicketComment(data) {
+      return data.keys().hasAll(['id', 'ticketId', 'authorId', 'authorName', 'authorRole', 'body', 'isInternalNote', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ticketId', 'authorId', 'authorName', 'authorRole', 'body', 'isInternalNote', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.ticketId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 50
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 5000
+        && data.isInternalNote is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTicketHistory(data) {
+      return data.keys().hasAll(['id', 'ticketId', 'ticketLookup', 'action', 'oldValue', 'newValue', 'changedById', 'changedBy', 'changedOn'])
+        && data.keys().hasOnly(['id', 'ticketId', 'ticketLookup', 'action', 'oldValue', 'newValue', 'changedById', 'changedBy', 'changedOn'])
+        && isValidId(data.id)
+        && isValidId(data.ticketId)
+        && data.ticketLookup is string && data.ticketLookup.size() >= 3 && data.ticketLookup.size() <= 32
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+        && data.oldValue is string && data.oldValue.size() <= 1000
+        && data.newValue is string && data.newValue.size() <= 1000
+        && isValidId(data.changedById)
+        && data.changedBy is string && data.changedBy.size() >= 1 && data.changedBy.size() <= 120
+        && data.changedOn is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientId', 'title', 'message', 'type', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientId', 'ticketId', 'ticketNumber', 'title', 'message', 'type', 'isRead', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.recipientId)
+        && (!('ticketId' in data) || (data.ticketId is string && data.ticketId.size() <= 128))
+        && (!('ticketNumber' in data) || (data.ticketNumber is string && data.ticketNumber.size() <= 32))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && data.type in ['ticket_created', 'ticket_assigned', 'status_changed', 'comment_added', 'escalated', 'kb_published']
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAttachmentPayload(data) {
+      return data.keys().hasAll(['id', 'scopeType', 'parentId', 'department', 'ownerId', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt'])
+        && data.keys().hasOnly(['id', 'scopeType', 'parentId', 'department', 'ownerId', 'assignedToId', 'fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt'])
+        && isValidId(data.id)
+        && data.scopeType in ['ticket', 'kb']
+        && isValidId(data.parentId)
+        && data.department is string && data.department.size() <= 40
+        && isValidId(data.ownerId)
+        && (!('assignedToId' in data) || (data.assignedToId is string && data.assignedToId.size() <= 128))
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 240
+        && data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
+        && data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 750000
+        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 950000
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // 0. /auth_credentials/{credId} (keyed by email lookup ID)
+    // ---------------------------------------------------------
+    match /auth_credentials/{credId} {
+      allow get: if isValidId(credId);
+      allow list: if false;
+      allow create: if isValidId(credId)
+        && isValidAuthCredential(incoming())
+        && incoming().id == credId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(credId);
+    }
+
+    // ---------------------------------------------------------
+    // 1. /users/{userId}
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if request.query.limit != null && request.query.limit <= 150;
+      allow create: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'department', 'jobTitle', 'location', 'avatarUrl', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // 2. /agent_directory/{userId}
+    // ---------------------------------------------------------
+    match /agent_directory/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if request.query.limit != null && request.query.limit <= 150;
+      allow create: if isValidId(userId)
+        && isValidAgentDirectory(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidAgentDirectory(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'department', 'jobTitle', 'avatarUrl', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // 3. /support_categories/{categoryId}
+    // ---------------------------------------------------------
+    match /support_categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if request.query.limit != null && request.query.limit <= 100;
+      allow create: if isValidId(categoryId)
+        && isValidSupportCategory(incoming())
+        && incoming().id == categoryId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId)
+        && isValidSupportCategory(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'description', 'defaultAgentId', 'defaultAgentName', 'targetResponseHours', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(categoryId);
+    }
+
+    // ---------------------------------------------------------
+    // 4. /kb_articles/{articleId}
+    // ---------------------------------------------------------
+    match /kb_articles/{articleId} {
+      allow get: if isValidId(articleId);
+      allow list: if request.query.limit != null && request.query.limit <= 150;
+      allow create: if isValidId(articleId)
+        && isValidKBArticle(incoming())
+        && incoming().id == articleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(articleId)
+        && isValidKBArticle(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'department', 'content', 'linkUrl', 'keywords', 'procedureSteps', 'publicationStatus', 'lastReviewed', 'attachments', 'updatedAt'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'viewCount', 'updatedAt'])
+            && incoming().helpfulCount >= existing().helpfulCount
+            && incoming().helpfulCount <= existing().helpfulCount + 1
+            && incoming().viewCount >= existing().viewCount
+            && incoming().viewCount <= existing().viewCount + 1
+          )
+        );
+      allow delete: if isValidId(articleId);
+    }
+
+    // ---------------------------------------------------------
+    // 5. /tickets/{ticketId} & /comments/{commentId}
+    // ---------------------------------------------------------
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId);
+      allow list: if request.query.limit != null && request.query.limit <= 150;
+      allow create: if isValidId(ticketId)
+        && isValidTicket(incoming())
+        && incoming().id == ticketId
+        && incoming().created == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId)
+        && isValidTicket(incoming())
+        && incoming().id == existing().id
+        && incoming().ticketNumber == existing().ticketNumber
+        && incoming().requesterId == existing().requesterId
+        && incoming().created == existing().created
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'category', 'department', 'assignedToId', 'assignedToName', 'resolution', 'closedOn', 'resolvedDate', 'aiSummary', 'workflowLog', 'attachments', 'updatedAt']);
+      allow delete: if false;
+
+      match /comments/{commentId} {
+        allow get: if isValidId(ticketId) && isValidId(commentId);
+        allow list: if isValidId(ticketId) && request.query.limit != null && request.query.limit <= 100;
+        allow create: if isValidId(ticketId)
+          && isValidId(commentId)
+          && isValidTicketComment(incoming())
+          && incoming().id == commentId
+          && incoming().ticketId == ticketId
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 6. /ticket_history/{historyId}
+    // ---------------------------------------------------------
+    match /ticket_history/{historyId} {
+      allow get: if isValidId(historyId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+      allow create: if isValidId(historyId)
+        && isValidTicketHistory(incoming())
+        && incoming().id == historyId
+        && incoming().changedOn == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 7. /notifications/{notificationId}
+    // ---------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId);
+      allow list: if resource.data.recipientId is string && request.query.limit != null && request.query.limit <= 100;
+      allow create: if isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().createdAt == request.time
+        && incoming().isRead == false;
+      allow update: if isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isValidId(notificationId);
+    }
+
+    // ---------------------------------------------------------
+    // 8. /attachments/{attachmentId}
+    // ---------------------------------------------------------
+    match /attachments/{attachmentId} {
+      allow get: if isValidId(attachmentId);
+      allow list: if false;
+      allow create: if isValidId(attachmentId)
+        && isValidAttachmentPayload(incoming())
+        && incoming().id == attachmentId
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 9. /system/{docId}
+    // ---------------------------------------------------------
+    match /system/{docId} {
+      allow get: if docId in ['counters', 'seedState'];
+      allow list: if false;
+      allow create: if docId in ['counters', 'seedState']
+        && (
+          (docId == 'seedState' && !exists(/databases/$(database)/documents/system/seedState) && incoming().keys().hasAll(['seeded', 'seededAt', 'seededBy']) && incoming().keys().hasOnly(['seeded', 'seededAt', 'seededBy']) && incoming().seeded == true && incoming().seededAt == request.time)
+          || (docId == 'counters' && incoming().keys().hasOnly(['nextTicketSeq']) && incoming().nextTicketSeq is int && incoming().nextTicketSeq >= 1041)
+        );
+      allow update: if docId == 'counters'
+        && incoming().keys().hasOnly(['nextTicketSeq'])
+        && incoming().nextTicketSeq is int
+        && incoming().nextTicketSeq == existing().nextTicketSeq + 1;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and RBAC role record with PII isolation",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["End Employee", "Support Team Member", "Support Admin", "Administrator"] },
+        "department": { "type": "string", "enum": ["IT", "HR", "Administration", "Engineering", "Finance", "Operations"] },
+        "jobTitle": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 120 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "department", "isActive", "createdAt", "updatedAt"]
+    },
+    "AgentDirectoryEntry": {
+      "title": "AgentDirectoryEntry",
+      "description": "Non-PII operational directory record for ticket assignment and workload tracking",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["End Employee", "Support Team Member", "Support Admin", "Administrator"] },
+        "department": { "type": "string", "enum": ["IT", "HR", "Administration", "Engineering", "Finance", "Operations"] },
+        "jobTitle": { "type": "string", "maxLength": 120 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "department", "isActive", "updatedAt"]
+    },
+    "SupportCategory": {
+      "title": "SupportCategory",
+      "description": "SharePoint-aligned Support Category with default routing agent and target response hours",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "department": { "type": "string", "enum": ["IT", "HR", "Administration"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "defaultAgentId": { "type": "string", "maxLength": 128 },
+        "defaultAgentName": { "type": "string", "maxLength": 120 },
+        "targetResponseHours": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "department", "description", "defaultAgentId", "defaultAgentName", "targetResponseHours", "isActive", "createdAt", "updatedAt"]
+    },
+    "KBArticle": {
+      "title": "KBArticle",
+      "description": "SharePoint Knowledge Base article with procedure steps and attachments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "department": { "type": "string", "enum": ["IT", "HR", "Administration"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "linkUrl": { "type": "string", "maxLength": 500 },
+        "keywords": { "type": "array" },
+        "procedureSteps": { "type": "array" },
+        "publicationStatus": { "type": "string", "enum": ["Published", "Draft", "Archived"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "lastReviewed": { "type": "string", "maxLength": 40 },
+        "helpfulCount": { "type": "integer" },
+        "viewCount": { "type": "integer" },
+        "attachments": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "department", "content", "keywords", "procedureSteps", "publicationStatus", "ownerId", "ownerName", "lastReviewed", "helpfulCount", "viewCount", "attachments", "createdAt", "updatedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Employee support ticket with RBAC routing, resolution, AI summary, and attachments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^SD-[0-9]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "department": { "type": "string", "enum": ["IT", "HR", "Administration"] },
+        "priority": { "type": "string", "enum": ["Critical", "High", "Medium", "Low"] },
+        "status": { "type": "string", "enum": ["New", "In Progress", "Waiting on Employee", "Resolved", "Closed"] },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "requesterEmail": { "type": "string", "maxLength": 200 },
+        "assignedToId": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "created": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "closedOn": { "type": "string", "format": "date-time" },
+        "resolution": { "type": "string", "maxLength": 5000 },
+        "aiSummary": { "type": "object" },
+        "workflowLog": { "type": "array" },
+        "attachments": { "type": "array" }
+      },
+      "required": ["id", "ticketNumber", "title", "description", "category", "department", "priority", "status", "requesterId", "requesterName", "requesterEmail", "assignedToId", "assignedToName", "created", "updatedAt", "resolution", "workflowLog", "attachments"]
+    },
+    "TicketComment": {
+      "title": "TicketComment",
+      "description": "Public reply or internal IT note on a support ticket",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "maxLength": 50 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "isInternalNote": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "authorId", "authorName", "authorRole", "body", "isInternalNote", "createdAt"]
+    },
+    "TicketHistory": {
+      "title": "TicketHistory",
+      "description": "Administrator-only immutable audit log of ticket lifecycle mutations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketLookup": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "oldValue": { "type": "string", "maxLength": 1000 },
+        "newValue": { "type": "string", "maxLength": 1000 },
+        "changedById": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "changedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "changedOn": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "ticketLookup", "action", "oldValue", "newValue", "changedById", "changedBy", "changedOn"]
+    },
+    "WorkflowNotification": {
+      "title": "WorkflowNotification",
+      "description": "Role-scoped workflow notification entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "ticketNumber": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "type": { "type": "string", "enum": ["ticket_created", "ticket_assigned", "status_changed", "comment_added", "escalated", "kb_published"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientId", "title", "message", "type", "isRead", "createdAt"]
+    },
+    "AttachmentPayload": {
+      "title": "AttachmentPayload",
+      "description": "PDF or image file payload linked to a ticket or KB article",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scopeType": { "type": "string", "enum": ["ticket", "kb"] },
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 40 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "assignedToId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/svg+xml"] },
+        "sizeBytes": { "type": "integer" },
+        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 950000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "scopeType", "parentId", "department", "ownerId", "fileName", "mimeType", "sizeBytes", "dataBase64", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Auto-increment ticket counter and seed state",
+      "type": "object",
+      "properties": {
+        "nextTicketSeq": { "type": "integer" },
+        "seeded": { "type": "boolean" },
+        "seededAt": { "type": "string", "format": "date-time" },
+        "seededBy": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "AuthCredential": {
+      "title": "AuthCredential",
+      "description": "Salted scrypt credential record for email and password matching login",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "passwordHash": { "type": "string", "minLength": 32, "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "email", "passwordHash", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/auth_credentials/{credId}": {
+      "schema": { "$ref": "#/entities/AuthCredential" },
+      "description": "Salted scrypt credentials keyed by deterministic email hash"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and RBAC roles (PII protected)"
+    },
+    "/agent_directory/{userId}": {
+      "schema": { "$ref": "#/entities/AgentDirectoryEntry" },
+      "description": "Non-PII directory of users/agents for assignment and workload views"
+    },
+    "/support_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/SupportCategory" },
+      "description": "Support categories with default routing agent and target response hours"
+    },
+    "/kb_articles/{articleId}": {
+      "schema": { "$ref": "#/entities/KBArticle" },
+      "description": "Knowledge Base articles"
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Employee support tickets"
+    },
+    "/tickets/{ticketId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TicketComment" },
+      "description": "Public replies and internal agent notes for a ticket"
+    },
+    "/ticket_history/{historyId}": {
+      "schema": { "$ref": "#/entities/TicketHistory" },
+      "description": "Administrator-only ticket history audit trail"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/WorkflowNotification" },
+      "description": "User-scoped workflow notifications"
+    },
+    "/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/AttachmentPayload" },
+      "description": "PDF and image binary payloads stored separately from ticket/KB metadata"
+    },
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "System counters and one-time initialization state"
+    }
+  }
+}
