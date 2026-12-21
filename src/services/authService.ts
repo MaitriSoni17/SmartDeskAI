@@ -4,7 +4,7 @@ import {
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, setSessionState } from '../firebase/firebaseClient';
+import { db, getStoredSession, handleFirestoreError, OperationType, setSessionState } from '../firebase/firebaseClient';
 import {
   DEMO_PERSONAS,
   normalizeUserRole,
@@ -465,6 +465,47 @@ export async function enterDemoPersona(persona: DemoPersona): Promise<UserProfil
   });
 
   return profile;
+}
+
+export async function restoreSessionSmartDesk(): Promise<UserProfile | null> {
+  const stored = getStoredSession();
+  if (!stored) return null;
+
+  try {
+    const res = await fetch('/api/auth/session', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${stored.token}`,
+      },
+    });
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        setSessionState(null, null);
+      }
+      return null;
+    }
+    const data = await res.json().catch(() => ({}));
+    const verifiedUid = typeof data?.user?.uid === 'string' ? data.user.uid : '';
+    if (!data?.valid || !verifiedUid) {
+      setSessionState(null, null);
+      return null;
+    }
+
+    const profile = await fetchUserProfile(verifiedUid);
+    if (!profile || !profile.isActive) {
+      setSessionState(null, null);
+      return null;
+    }
+
+    setSessionState(stored.token, {
+      uid: profile.uid,
+      email: profile.email,
+      role: profile.role,
+    });
+    return profile;
+  } catch {
+    return null;
+  }
 }
 
 export async function signOutSmartDesk(): Promise<void> {

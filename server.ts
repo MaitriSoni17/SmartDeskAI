@@ -250,6 +250,17 @@ async function startServer() {
     res.json({ valid: true, token });
   });
 
+  app.get('/api/auth/session', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const session = verifySessionToken(token);
+    if (!session) {
+      res.status(401).json({ valid: false, error: 'Session expired or invalid.' });
+      return;
+    }
+    res.json({ valid: true, user: session });
+  });
+
   // 1. Knowledge-Grounded AI Assistant (/api/ai/ask)
   app.post('/api/ai/ask', requireAuthSession, async (req, res) => {
     try {

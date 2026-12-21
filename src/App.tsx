@@ -9,7 +9,8 @@ import type {
   WorkflowNotification,
 } from './models/types';
 import { smartDeskService } from './services/FirestoreSmartDeskService';
-import { signOutSmartDesk } from './services/authService';
+import { restoreSessionSmartDesk, signOutSmartDesk } from './services/authService';
+import { getStoredSession } from './firebase/firebaseClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthWorkspace } from './components/AuthWorkspace';
 import { AppShell, type NavView } from './components/AppShell';
@@ -23,9 +24,81 @@ import { TicketDetailDrawer } from './components/TicketDetailDrawer';
 import { AIAssistantPopup } from './components/AIAssistantPopup';
 import { AttachmentPreviewModal, type PreviewAsset } from './components/AttachmentPreviewModal';
 
+const VIEW_STORAGE_KEY = 'smartdesk_active_view';
+const ARTICLE_STORAGE_KEY = 'smartdesk_selected_article';
+const VALID_VIEWS: NavView[] = ['dashboard', 'tickets', 'kb', 'notifications', 'governance'];
+
+function parseHashLocation(): { view: NavView | null; articleId: string | null } {
+  if (typeof window === 'undefined') return { view: null, articleId: null };
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!raw) return { view: null, articleId: null };
+  const [viewPart, articlePart] = raw.split('/');
+  const view = VALID_VIEWS.includes(viewPart as NavView) ? (viewPart as NavView) : null;
+  const articleId = view === 'kb' && articlePart ? decodeURIComponent(articlePart) : null;
+  return { view, articleId };
+}
+
+function readInitialView(): NavView {
+  const fromHash = parseHashLocation().view;
+  if (fromHash) return fromHash;
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+      if (saved && VALID_VIEWS.includes(saved as NavView)) {
+        return saved as NavView;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return 'dashboard';
+}
+
+function readInitialArticleId(): string | null {
+  const fromHash = parseHashLocation();
+  if (fromHash.view === 'kb' && fromHash.articleId) {
+    return fromHash.articleId;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      return window.localStorage.getItem(ARTICLE_STORAGE_KEY) || null;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return null;
+}
+
+function persistViewLocation(view: NavView, articleId: string | null = null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(VIEW_STORAGE_KEY, view);
+    if (view === 'kb' && articleId) {
+      window.localStorage.setItem(ARTICLE_STORAGE_KEY, articleId);
+    } else if (view !== 'kb' || !articleId) {
+      window.localStorage.removeItem(ARTICLE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const nextHash = view === 'kb' && articleId ? `#kb/${encodeURIComponent(articleId)}` : `#${view}`;
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, '', nextHash);
+  }
+}
+
+function scrollPageToTop(): void {
+  if (typeof window === 'undefined') return;
+  window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
 function SmartDeskApp() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [activeView, setActiveView] = useState<NavView>('dashboard');
+  const [authChecking, setAuthChecking] = useState<boolean>(() => Boolean(getStoredSession()));
+  const [activeView, setActiveView] = useState<NavView>(() => readInitialView());
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [kbArticles, setKbArticles] = useState<KBArticle[]>([]);
@@ -37,12 +110,62 @@ function SmartDeskApp() {
 
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [fallbackTicket, setFallbackTicket] = useState<Ticket | null>(null);
-  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(() => readInitialArticleId());
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [ticketPrefill, setTicketPrefill] = useState<TicketDraftPrefill | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
   const [previewAsset, setPreviewAsset] = useState<PreviewAsset | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!getStoredSession()) {
+      setAuthChecking(false);
+      return;
+    }
+
+    restoreSessionSmartDesk()
+      .then((profile) => {
+        if (!active) return;
+        if (profile) {
+          setCurrentUser(profile);
+          setActiveView((prev) => {
+            const safeView = prev === 'governance' && profile.role !== 'Administrator' ? 'dashboard' : prev;
+            persistViewLocation(safeView, safeView === 'kb' ? readInitialArticleId() : null);
+            return safeView;
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseHashLocation();
+      if (!parsed.view) return;
+      const safeView =
+        parsed.view === 'governance' && currentUser && currentUser.role !== 'Administrator'
+          ? 'dashboard'
+          : parsed.view;
+      setActiveView(safeView);
+      if (safeView === 'kb') {
+        setSelectedArticleId(parsed.articleId);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser || authChecking) return;
+    scrollPageToTop();
+  }, [activeView, selectedArticleId, currentUser, authChecking]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -116,9 +239,31 @@ function SmartDeskApp() {
     setCreateModalOpen(true);
   };
 
+  const handleNavigate = (view: NavView, articleId: string | null = null) => {
+    const safeView =
+      view === 'governance' && currentUser && currentUser.role !== 'Administrator'
+        ? 'dashboard'
+        : view;
+    setActiveView(safeView);
+    if (safeView === 'kb') {
+      setSelectedArticleId(articleId);
+      persistViewLocation('kb', articleId);
+    } else {
+      persistViewLocation(safeView, null);
+    }
+    scrollPageToTop();
+  };
+
+  const handleSelectArticleId = (articleId: string | null) => {
+    setSelectedArticleId(articleId);
+    persistViewLocation('kb', articleId);
+    if (articleId) {
+      scrollPageToTop();
+    }
+  };
+
   const handleOpenArticle = (article: KBArticle) => {
-    setSelectedArticleId(article.id);
-    setActiveView('kb');
+    handleNavigate('kb', article.id);
     setAiOpen(false);
   };
 
@@ -132,12 +277,47 @@ function SmartDeskApp() {
     setCurrentUser(null);
     setSelectedTicketId(null);
     setFallbackTicket(null);
+    setSelectedArticleId(null);
     setActiveView('dashboard');
     setAiOpen(false);
+    try {
+      window.localStorage.removeItem(VIEW_STORAGE_KEY);
+      window.localStorage.removeItem(ARTICLE_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    if (window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
   };
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-slate-600">
+          <div className="w-8 h-8 border-2 border-slate-200 border-t-[#0F6CBD] rounded-full animate-spin" />
+          <p className="text-sm font-medium">Restoring your workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
-    return <AuthWorkspace onAuthenticated={(user) => setCurrentUser(user)} />;
+    return (
+      <AuthWorkspace
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+          const initialView = readInitialView();
+          const safeView =
+            initialView === 'governance' && user.role !== 'Administrator' ? 'dashboard' : initialView;
+          const initialArticle = safeView === 'kb' ? readInitialArticleId() : null;
+          setActiveView(safeView);
+          setSelectedArticleId(initialArticle);
+          persistViewLocation(safeView, initialArticle);
+          scrollPageToTop();
+        }}
+      />
+    );
   }
 
   return (
@@ -145,7 +325,7 @@ function SmartDeskApp() {
       user={currentUser}
       activeView={activeView}
       unreadNotifications={unreadCount}
-      onNavigate={(view) => setActiveView(view)}
+      onNavigate={(view) => handleNavigate(view)}
       onSignOut={handleSignOut}
     >
       {activeView === 'dashboard' && (
@@ -159,7 +339,7 @@ function SmartDeskApp() {
           onOpenNewTicket={() => handleOpenNewTicket(null)}
           onSelectTicket={handleOpenTicket}
           onOpenArticle={handleOpenArticle}
-          onNavigate={(v) => setActiveView(v)}
+          onNavigate={(v) => handleNavigate(v)}
           onQuickAskAI={handleQuickAskAI}
           onPickUpTicket={async (t) => {
             await smartDeskService.updateTicket(
@@ -195,7 +375,7 @@ function SmartDeskApp() {
           articles={kbArticles}
           categories={categories}
           selectedArticleId={selectedArticleId}
-          onSelectArticleId={setSelectedArticleId}
+          onSelectArticleId={handleSelectArticleId}
           onOpenTicketFromKB={(prefill) => handleOpenNewTicket(prefill)}
           onPreviewAttachment={(asset) => setPreviewAsset(asset)}
         />
@@ -227,7 +407,7 @@ function SmartDeskApp() {
         directory={directory}
         kbArticles={kbArticles}
         onClose={() => setCreateModalOpen(false)}
-        onCreated={() => setActiveView('tickets')}
+        onCreated={() => handleNavigate('tickets')}
         onOpenArticle={handleOpenArticle}
       />
 

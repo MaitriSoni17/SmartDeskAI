@@ -13,13 +13,68 @@ export interface ActiveSessionUser {
   role: string;
 }
 
-// Held strictly in JS module memory (never localStorage or sessionStorage)
-let activeSessionToken: string | null = null;
-let activeSessionUser: ActiveSessionUser | null = null;
+const SESSION_STORAGE_KEY = 'smartdesk_auth_session';
+
+export interface StoredSessionState {
+  token: string;
+  user: ActiveSessionUser;
+}
+
+function readStoredSession(): StoredSessionState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredSessionState>;
+    if (
+      typeof parsed?.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed?.user?.uid === 'string' &&
+      parsed.user.uid.length > 0
+    ) {
+      return {
+        token: parsed.token,
+        user: {
+          uid: parsed.user.uid,
+          email: String(parsed.user.email || ''),
+          role: String(parsed.user.role || ''),
+        },
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeStoredSession(state: StoredSessionState | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (state) {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(state));
+    } else {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const initialSession = readStoredSession();
+let activeSessionToken: string | null = initialSession?.token ?? null;
+let activeSessionUser: ActiveSessionUser | null = initialSession?.user ?? null;
 
 export function setSessionState(token: string | null, user: ActiveSessionUser | null = null): void {
   activeSessionToken = token;
   activeSessionUser = token ? user : null;
+  writeStoredSession(token && user ? { token, user } : null);
+}
+
+export function getStoredSession(): StoredSessionState | null {
+  if (activeSessionToken && activeSessionUser) {
+    return { token: activeSessionToken, user: activeSessionUser };
+  }
+  return readStoredSession();
 }
 
 export function getSessionToken(): string | null {
